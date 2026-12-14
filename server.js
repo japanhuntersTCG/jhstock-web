@@ -2,8 +2,8 @@
 // Basado en el servidor de la versión de Windows; la API que usa la interfaz es la misma.
 const path = require('path'), fs = require('fs');
 const express = require('express');
-const { request, sleep } = require('./providers/util');
-const pokemon = require('./providers/pokemon'), magic = require('./providers/magic'), tcgcsv = require('./providers/tcgcsv');
+const { request, sleep } = require('./util');
+const pokemon = require('./pokemon'), magic = require('./magic'), tcgcsv = require('./tcgcsv');
 const { createAuth } = require('./auth');
 
 const GAMES = [
