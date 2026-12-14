@@ -1,0 +1,169 @@
+<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>JHStock</title><link rel="stylesheet" href="style.css"><script>try{var t=localStorage.getItem('jh.theme')||(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.dataset.theme=t}catch(e){}</script></head><body>
+<header><b>JH<i>Stock</i></b><button class="sec sm" id="bman" style="margin:0 0 0 -6px">Manual</button>
+<nav><button data-t="stock" class="on">Stock</button><button data-t="add" class="sec">Comprar / Añadir</button><button data-t="hist" class="sec">Historial</button></nav>
+<span class="sp"></span><button class="sec" id="th" title="Modo noche / día"></button><button class="sec" id="bref">↻ Precios</button><button class="sec" id="bbk">Copia de seguridad</button><button class="sec" id="bqr">📷 Escáner</button><a href="/api/export.csv">⬇ CSV</a><span class="row"><input id="sq" placeholder="Buscar en mi stock…"><button id="bsq">Buscar</button></span><span class="mut" id="who"></span><button class="sec" id="blo">Salir</button></header>
+<div class="games" id="games"></div><div class="kinds" id="kinds"></div>
+<main>
+<div id="banner"></div>
+<section id="stock"><div class="kpi" id="kpi"></div><div class="row sbar"><label class="mut">Tienda <select id="shopf"><option value="">Todas</option></select></label><label class="mut">Ordenar <select id="sort"><option value="name">Nombre (A-Z)</option><option value="set">Colección</option><option value="pricedesc">Precio (mayor a menor)</option><option value="priceasc">Precio (menor a mayor)</option><option value="valdesc">Valor total (mayor a menor)</option><option value="qty">Unidades (más primero)</option><option value="recent">Añadidas recientemente</option></select></label><label class="mut">Colección <select id="setf"><option value="">Todas</option></select></label><span class="mut" id="scount"></span></div><div class="found hidden" id="found"></div><table><thead><tr><th></th><th>Carta</th><th>Estado</th><th class="r">Uds</th><th class="r">Coste ud. / total</th><th class="r">Mercado ud.</th><th class="r">PVP ud.</th><th class="r">Valor total</th><th></th></tr></thead><tbody id="tb"></tbody></table><p class="mut" id="empty"></p></section>
+<section id="add" class="hidden"><div class="row"><input id="qn" placeholder="Nombre (inglés)"><input id="qs" placeholder="Número (ej. 25)" style="max-width:160px"><button id="bs">Buscar</button><button class="sec" id="bhand" title="Añadir una línea escribiendo tú los datos">＋ A mano</button></div><div class="row sbar" id="qsetrow"><label class="mut">Colección <input id="qsetf" placeholder="filtrar colecciones…" style="width:170px"> <select id="qset"><option value="">Todas las colecciones</option></select></label><span class="mut" id="qsetn"></span></div><div id="msg"></div><div class="grid" id="res"></div><button class="sec more hidden" id="more">Ver más</button></section>
+<section id="hist" class="hidden"><div class="row hbar"><select id="hper"><option value="hoy">Hoy</option><option value="semana">Esta semana</option><option value="mes">Este mes</option><option value="todo" selected>Todo</option><option value="rango">Elegir fechas…</option></select><span id="hrng" class="row hidden"><input type="date" id="hd1"><input type="date" id="hd2"></span><span class="sp"></span><button class="sec" id="hcsv">⬇ CSV (lo que se ve)</button><button class="sec" id="hdelsel">Borrar seleccionados</button><button class="sec" id="hdelvis">Borrar lo que se ve</button></div><p class="mut" id="hsum"></p><table><thead><tr><th><input type="checkbox" id="hall"></th><th>Fecha</th><th>Juego</th><th>Tipo</th><th>Carta</th><th class="r">Uds</th><th class="r">Unidad</th><th class="r">Beneficio</th></tr></thead><tbody id="hb"></tbody></table></section>
+</main><div id="dlg" class="ov hidden"><div class="bx" id="dbx"></div></div>
+<script src="common.js"></script>
+<script>
+let sortBy='name',setSel='';try{sortBy=localStorage.getItem('jh.sort')||'name'}catch(e){}
+let SETS={},kind='cards';try{kind=localStorage.getItem('jh.kind')||'cards'}catch(e){}
+let shopSel='',ME=null;try{shopSel=localStorage.getItem('jh.shop')||''}catch(e){}
+const isK=c=>(c.kind||'cards')===kind,mineAll=()=>S.cards.filter(c=>c.game===game&&isK(c)&&(!shopSel||c.shop===shopSel));
+let S={cards:[],moves:[]},R=[],Q='',G=[],game='pokemon',T='stock',offset=0,lastQ=null,poll=null;
+try{game=localStorage.getItem('jh.game')||'pokemon'}catch(e){}
+const norm=s=>(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
+const dl=d=>Math.abs(d)<0.005?'':`<span class="dl ${d>0?'g':'b'}">${d>0?'▲ +':'▼ −'}${eur(Math.abs(d))}</span>`;
+const gname=id=>(G.find(g=>g.id===id)||{}).name||id;
+const hit=c=>!Q||norm(c.name+' '+c.set+' '+c.number+' '+c.variant).includes(Q);
+function ask(title,f){return new Promise(r=>{const d=$('dlg'),x=$('dbx');
+ x.innerHTML=`<h3>${title}</h3>${f.map(y=>y.opts?`<label>${y.l}<select name="${y.n}">${y.opts.map(o=>`<option value="${esc(o.v)}" data-p="${o.p==null?'':o.p}">${esc(o.t)}</option>`).join('')}</select></label>`:`<label>${y.l}<input name="${y.n}" value="${esc(y.v)}" ${y.t?'type='+y.t:''} step="any"></label>`).join('')}<div class="row"><button id="dok">Aceptar</button><button class="sec" id="dno">Cancelar</button></div>`;
+ d.classList.remove('hidden');const fin=v=>{d.classList.add('hidden');r(v)};
+ $('dno').onclick=()=>fin(null);$('dok').onclick=()=>fin(Object.fromEntries([...x.querySelectorAll('input,select')].map(i=>[i.name,i.value])));
+ x.querySelectorAll('input').forEach(i=>i.addEventListener('keydown',e=>{if(e.key==='Enter')$('dok').click()}));
+ const sel=x.querySelector('select'),cost=x.querySelector('[name=cost]');if(sel&&cost)sel.addEventListener('change',()=>{const p=sel.selectedOptions[0].dataset.p;if(p!=='')cost.value=p});
+ (x.querySelector('input')||x).focus()})}
+const post=(u,b)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})}).then(async r=>{const j=await r.json().catch(()=>({}));if(!r.ok&&!j.error)j.error='Error '+r.status;return j});
+function banner(){const mine=mineAll(),old=mine.filter(c=>c.price==null||isOld(c.price,c.priceAt)).length;
+ $('banner').innerHTML=old?`<div class="warn">▲ ${old} línea(s) de ${esc(gname(game))} tienen el precio antiguo (más de 7 días) o no lo tienen. Pulsa <b>↻ Precios</b> para actualizarlos.</div>`:''}
+async function loadSets(g){if(kind==='sealed')return [];if(SETS[g])return SETS[g];try{const r=await fetch('/api/sets?game='+g),j=await r.json();if(r.ok&&!j.syncing){SETS[g]=j.sets||[]}else{return []}}catch(e){return []}
+ if(g===game){fillQSet();render()}return SETS[g]}
+function fillQSet(){const all=SETS[game]||[],f=norm($('qsetf').value.trim()),cur=$('qset').value,l=all.filter(s=>!f||norm(s.name).includes(f));
+ $('qset').innerHTML='<option value="">Todas las colecciones'+(all.length?' ('+all.length+')':'')+'</option>'+l.map(s=>`<option value="${esc(s.id)}"${s.id===cur?' selected':''}>${esc(s.name)}${s.count?' ('+s.count+')':''}</option>`).join('');
+ $('qsetn').textContent=all.length?'':'(las colecciones se cargan al buscar la primera vez)'}
+function renderGames(){$('games').innerHTML=G.map(g=>`<button data-g="${g.id}" class="${g.id===game?'on':''}">${esc(g.name)}</button>`).join('')
+ $('kinds').innerHTML=`<button data-k="cards" class="${kind==='cards'?'on':''}">Cartas</button><button data-k="sealed" class="${kind==='sealed'?'on':''}">Sellado</button>`;
+ document.querySelectorAll('#kinds [data-k]').forEach(b=>b.onclick=()=>setKind(b.dataset.k));
+ document.querySelectorAll('#games button').forEach(b=>b.onclick=()=>setGame(b.dataset.g))}
+function applyKind(){const s=kind==='sealed';$('qs').style.display=s?'none':'';$('qsetrow').style.display=s?'none':'';$('qn').placeholder=s?'Nombre (ej. Booster Box, Elite Trainer Box, mazo…)':(game==='pokemon'?'Nombre (inglés o español)':'Nombre (inglés)')}
+function setKind(k){kind=k;try{localStorage.setItem('jh.kind',k)}catch(e){}clearInterval(poll);R=[];$('res').innerHTML='';$('msg').innerHTML='';$('more').classList.add('hidden');setSel='';renderGames();applyKind();render()}
+function setGame(g){game=g;setSel='';$('qsetf').value='';fillQSet();loadSets(g);try{localStorage.setItem('jh.game',g)}catch(e){}clearInterval(poll);renderGames();R=[];$('res').innerHTML='';$('msg').innerHTML='';$('more').classList.add('hidden');applyKind();render()}
+function fillShops(){const sh=S.shops||[],s=$('shopf');if(shopSel&&!sh.includes(shopSel))shopSel='';s.innerHTML='<option value="">Todas</option>'+sh.map(x=>`<option value="${esc(x)}"${x===shopSel?' selected':''}>${esc(x)}</option>`).join('')}
+$('shopf').addEventListener('change',()=>{shopSel=$('shopf').value;try{localStorage.setItem('jh.shop',shopSel)}catch(e){}render()});
+async function load(){S=await (await fetch('/api/stock')).json();render()}
+function render(){
+ const mine=mineAll();
+ const u=mine.reduce((a,c)=>a+c.qty,0),cost=mine.reduce((a,c)=>a+c.qty*c.cost,0),val=mine.reduce((a,c)=>a+c.qty*(c.price||0),0),ben=shopSel?S.moves.filter(m=>m.game===game&&m.shop===shopSel).reduce((a,m)=>a+(m.profit||0),0):((S.profit||{})[game]||0);
+ const pvpVal=mine.reduce((a,c)=>a+c.qty*((c.pvp!=null?c.pvp:c.price)||0),0),marg=pvpVal-cost;
+ $('kpi').innerHTML=`<div>${kind==='sealed'?'Unidades':'Cartas'}<strong>${u}</strong></div><div>Invertido<strong>${eur(cost)}</strong></div><div>Valor mercado<strong>${eur(val)}</strong></div><div>Valor a PVP<strong>${eur(pvpVal)}</strong></div><div>Margen potencial<strong class="${marg>=0?'g':'b'}">${marg>0?'▲ ':marg<0?'▼ ':''}${eur(marg)}</strong></div><div>Beneficio ventas <a href="#" id="bres" class="mut" title="Poner el beneficio de este juego a 0">reiniciar</a><strong class="${ben>=0?'g':'b'}">${ben>0?'▲ ':ben<0?'▼ ':''}${eur(ben)}</strong></div>`;
+ fillShops();banner();
+ const owned=new Map();mine.forEach(c=>{const k=c.set||'(sin colección)';owned.set(k,(owned.get(k)||0)+c.qty)});
+ const ord=new Map((SETS[game]||[]).map((s,i)=>[s.name,i])),ownedNames=[...owned.keys()].sort((a,b)=>(ord.has(a)?ord.get(a):1e9)-(ord.has(b)?ord.get(b):1e9)||a.localeCompare(b,'es')),allSets=(SETS[game]||[]).filter(s=>!owned.has(s.name));
+ if(setSel&&!owned.has(setSel)&&!(SETS[game]||[]).some(s=>s.name===setSel))setSel='';
+ $('setf').innerHTML='<option value="">Todas ('+owned.size+' con cartas)</option>'+(ownedNames.length?'<optgroup label="Tus colecciones">'+ownedNames.map(x=>`<option value="${esc(x)}"${x===setSel?' selected':''}>${esc(x)} (${owned.get(x)})</option>`).join('')+'</optgroup>':'')+(allSets.length?'<optgroup label="Todas las colecciones del juego">'+allSets.map(s=>`<option value="${esc(s.name)}"${s.name===setSel?' selected':''}>${esc(s.name)} (0)</option>`).join('')+'</optgroup>':'');$('sort').value=sortBy;
+ const num=c=>parseInt(String(c.number||'').replace(/\D.*$/,''),10)||0,cmp=(a,b)=>String(a).localeCompare(String(b),'es',{numeric:true}),valL=c=>(c.price||0)*c.qty;
+ const shown=mine.filter(c=>hit(c)&&(!setSel||(c.set||'(sin colección)')===setSel)).sort((a,b)=>sortBy==='set'?cmp(a.set||'~',b.set||'~')||num(a)-num(b)||cmp(a.name,b.name):sortBy==='pricedesc'?(b.price||0)-(a.price||0):sortBy==='priceasc'?(a.price==null)-(b.price==null)||(a.price||0)-(b.price||0):sortBy==='valdesc'?valL(b)-valL(a):sortBy==='qty'?b.qty-a.qty:sortBy==='recent'?(b.added||0)-(a.added||0):cmp(a.name,b.name)||cmp(a.set||'',b.set||''));
+ $('scount').textContent=shown.length+' línea(s) · '+shown.reduce((a,c)=>a+c.qty,0)+' ud.';
+ $('tb').innerHTML=shown.map(c=>`<tr><td><img src="${esc(c.img||'')}"></td><td><b>${esc(c.name)}</b> <span class="mut">· ${esc(c.variant)}</span> <span class="tag">${esc(c.shop||'')}</span><br><span class="mut">${esc(c.set||'')} · ${esc(c.number||'')} · ${esc(c.lang)}</span></td><td>${esc(c.cond)}</td><td class="r"><span class="qty"><button class="sec" data-q="${esc(c.key)}" data-d="-1">−</button><input type="number" min="1" value="${c.qty}" data-qi="${esc(c.key)}"><button class="sec" data-q="${esc(c.key)}" data-d="1">+</button></span></td><td class="r">${eur(c.cost)}<small class="mut">total ${eur(c.cost*c.qty)}</small></td><td class="r">${priceHtml({eur:c.price,src:c.priceSrc,at:c.priceAt,maxAgeH:c.priceMaxAgeH,low:c.priceLow})}<button class="sec sm" data-pr="${esc(c.key)}" title="Poner mi propio precio (p. ej. el mínimo de tu idioma en Cardmarket)">✎ precio</button></td><td class="r">${c.pvp==null?'<span class="mut">—</span>':eur(c.pvp)+(()=>{const m=c.pvp-c.cost;return m===0?'':`<span class="dl ${m>0?'g':'b'}">${m>0?'▲ +':'▼ −'}${eur(Math.abs(m))}${c.cost>0?' ('+Math.round(100*Math.abs(m)/c.cost)+' %)':''}</span>`})()}<button class="sec sm" data-pvp="${esc(c.key)}" title="Precio al que lo pones a la venta">✎ PVP</button></td><td class="r">${c.price==null?'—':eur(c.qty*c.price)+dl(c.qty*c.price-c.qty*c.cost)}</td><td class="r">${c.cm?'<span class="tag">En Cardmarket</span><br>':''}<button data-sell="${esc(c.key)}">Vender</button> <button class="sec" data-cm="${esc(c.key)}">${c.cm?'Quitar de CM':'Poner en CM'}</button> <button class="sec" data-del="${esc(c.key)}" title="Quitar del stock sin venta">✕</button> <a class="cm" href="${esc(cmLink(c.cmUrl,c.lang))}" target="_blank">CM</a></td></tr>`).join('');
+ document.querySelectorAll('[data-sell]').forEach(b=>b.onclick=()=>sell(b.dataset.sell));document.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>setQty(b.dataset.q,(S.cards.find(x=>x.key===b.dataset.q)||{}).qty+ +b.dataset.d));document.querySelectorAll('[data-qi]').forEach(i=>{i.addEventListener('change',()=>setQty(i.dataset.qi,i.value));i.addEventListener('keydown',e=>{if(e.key==='Enter')i.blur()})});document.querySelectorAll('[data-pvp]').forEach(b=>b.onclick=()=>setPvp(b.dataset.pvp));document.querySelectorAll('[data-pr]').forEach(b=>b.onclick=()=>setPrice(b.dataset.pr));document.querySelectorAll('[data-cm]').forEach(b=>b.onclick=()=>cmToggle(b.dataset.cm));document.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>del(b.dataset.del));
+ const fd=$('found');fd.classList.toggle('hidden',!Q);
+ if(Q){const all=S.cards.filter(hit),here=all.filter(c=>c.game===game),other=all.filter(c=>c.game!==game);
+  const line=c=>`${esc(c.name)} (${esc(c.variant)}, ${esc(c.set||'')} ${esc(c.number||'')}, ${esc(c.cond)}/${esc(c.lang)}, ${esc(c.shop||'')}): <b>${c.qty}</b>`;
+  fd.innerHTML=(here.length?`✓ <b>Sí la tienes en ${esc(gname(game))}:</b> ${here.reduce((a,c)=>a+c.qty,0)} ud. — ${here.map(line).join(' · ')}`:`✕ <b>No tienes</b> «${esc($('sq').value)}» en ${esc(gname(game))}.`)+
+   (other.length?`<br>i En otros juegos: ${other.map(c=>esc(gname(c.game))+' — '+line(c)).join(' · ')}`:'')}
+ $('empty').innerHTML=!mine.length?`No tienes ${kind==='sealed'?'material sellado':'cartas'} de ${esc(gname(game))}. Añade desde "Comprar / Añadir" o escaneando con el móvil.`:(setSel&&!shown.length&&!Q?`No tienes cartas de «${esc(setSel)}». <button class="sec sm" id="bseeset">Ver las cartas de esta colección</button>`:'');
+ const bs=$('bseeset');if(bs)bs.onclick=()=>{const s=(SETS[game]||[]).find(x=>x.name===setSel);if(!s)return;tab('add');$('qsetf').value='';fillQSet();$('qset').value=s.id;$('qn').value='';$('qs').value='';search(false)}
+ renderHist();const rs=$('bres');if(rs)rs.onclick=async e=>{e.preventDefault();if(confirm('¿Poner a 0 el beneficio acumulado de '+gname(game)+'? El historial no se toca.')){const e=await post('/api/profit/reset',{game});if(e.error)alert(e.error);load()}}}
+async function sell(key){const c=S.cards.find(x=>x.key===key);if(!c)return;const v=await ask('Vender '+esc(c.name),[{l:'Unidades',n:'qty',v:1,t:'number'},{l:'Precio de venta por unidad (€)',n:'price',v:(c.pvp!=null?c.pvp:c.price)??'',t:'number'}]);if(!v)return;const r=await post('/api/sell',{key:c.key,...v});if(r.error)alert(r.error);else if(r.cm)alert('▲ Esta carta estaba marcada "En Cardmarket". Recuerda borrar o bajar la cantidad en tu cuenta de Cardmarket.');load()}
+async function setPvp(key){const c=S.cards.find(x=>x.key===key);if(!c)return;const v=await ask('PVP de '+esc(c.name),[{l:'Precio de venta por unidad (€). Vacío = sin PVP.',n:'pvp',v:c.pvp??'',t:'number'}]);if(!v)return;const r=await post('/api/pvp',{key,pvp:v.pvp});if(r.error)alert(r.error);load()}
+async function setPrice(key){const c=S.cards.find(x=>x.key===key);if(!c)return;const v=await ask('Precio propio de '+esc(c.name)+' ('+esc(c.lang)+')',[{l:'Precio por unidad (€). Déjalo vacío para volver al precio automático.',n:'price',v:c.manual?c.price:'',t:'number'}]);if(!v)return;const r=await post('/api/price',{key,price:v.price});if(r.error)alert(r.error);load()}
+async function setQty(key,n){const r=await post('/api/qty',{key,qty:n});if(r.error)alert(r.error);load()}
+async function cmToggle(key){const c=S.cards.find(x=>x.key===key);if(!c)return;const on=!c.cm;await post('/api/cm',{key,listed:on});if(on)window.open(c.cmUrl?cmLink(c.cmUrl,c.lang):'https://www.cardmarket.com','_blank');load()}
+async function del(key){const c=S.cards.find(x=>x.key===key);if(!c)return;const v=await ask('Quitar del stock: '+esc(c.name)+' (sin venta, sin beneficio)',[{l:'Unidades a quitar',n:'qty',v:c.qty,t:'number'}]);if(!v)return;const r=await post('/api/remove',{key,qty:v.qty});if(r.error)alert(r.error);else if(r.cm)alert('▲ Estaba marcada "En Cardmarket": bórrala también allí.');load()}
+function range(){const p=$('hper').value,d0=new Date();d0.setHours(0,0,0,0);let a=0,b=Infinity;
+ if(p==='hoy')a=d0.getTime();else if(p==='semana'){const x=new Date(d0);x.setDate(x.getDate()-((x.getDay()+6)%7));a=x.getTime()}
+ else if(p==='mes')a=new Date(d0.getFullYear(),d0.getMonth(),1).getTime();
+ else if(p==='rango'){const f=$('hd1').value,g=$('hd2').value;if(f)a=new Date(f+'T00:00:00').getTime();if(g)b=new Date(g+'T23:59:59.999').getTime()}
+ return [a,b]}
+function visMoves(){const [a,b]=range();return S.moves.filter(m=>m.game===game&&(m.kind||'cards')===kind&&(!shopSel||m.shop===shopSel)&&m.t>=a&&m.t<=b)}
+function renderHist(){const v=visMoves(),ben=v.reduce((s,m)=>s+(m.profit||0),0);$('hrng').classList.toggle('hidden',$('hper').value!=='rango');$('hall').checked=false;
+ $('hsum').innerHTML=`${v.length} movimiento(s) · beneficio de ventas del periodo: <b class="${ben>=0?'g':'b'}">${ben>0?'▲ ':ben<0?'▼ ':''}${eur(ben)}</b>`;
+ $('hb').innerHTML=v.map(m=>`<tr><td><input type="checkbox" data-mid="${esc(m.id)}"></td><td>${new Date(m.t).toLocaleString('es-ES')}</td><td>${esc(gname(m.game))}</td><td>${esc(m.type)}<small class="mut">${esc(m.shop||'')}${m.user?' · '+esc(m.user):''}</small></td><td>${esc(m.name)}${m.variant?' · '+esc(m.variant):''}</td><td class="r">${m.qty}</td><td class="r">${eur(m.unit)}</td><td class="r ${m.profit>=0?'g':'b'}">${m.type==='venta'?(m.profit>0?'▲ ':m.profit<0?'▼ ':'')+eur(m.profit):'—'}</td></tr>`).join('')}
+async function delMoves(ids,txt){if(!ids.length){alert('No hay nada seleccionado.');return}if(!confirm(txt+'\n\nEsto borra solo el historial: ni el stock ni el beneficio acumulado cambian.\n\nNo se puede deshacer.'))return;const r=await post('/api/moves/delete',{ids});if(r.error)alert(r.error);load()}
+$('hper').addEventListener('change',()=>renderHist());$('hd1').addEventListener('change',()=>renderHist());$('hd2').addEventListener('change',()=>renderHist());
+$('hall').addEventListener('change',()=>document.querySelectorAll('[data-mid]').forEach(c=>c.checked=$('hall').checked));
+$('hdelsel').onclick=()=>{const ids=[...document.querySelectorAll('[data-mid]:checked')].map(c=>c.dataset.mid);delMoves(ids,`¿Borrar ${ids.length} movimiento(s) seleccionado(s)?`)};
+$('hdelvis').onclick=()=>{const ids=visMoves().map(m=>m.id);delMoves(ids,`¿Borrar los ${ids.length} movimiento(s) que se ven (${$('hper').selectedOptions[0].textContent}, ${gname(game)})?`)};
+$('hcsv').onclick=()=>{const q=s=>'"'+String(s==null?'':s).replace(/"/g,'""')+'"',rows=[['Fecha','Juego','Tipo','Carta','Acabado','Uds','Unidad','Beneficio'],...visMoves().map(m=>[new Date(m.t).toLocaleString('es-ES'),gname(m.game),m.type,m.name,m.variant||'',m.qty,m.unit,m.profit||0])],a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.map(q).join(';')).join('\n')],{type:'text/csv'}));a.download='historial-'+game+'.csv';a.click()};
+function setMsg(h){$('msg').innerHTML=h}
+async function search(more){
+ const name=$('qn').value.trim(),number=$('qs').value.trim();clearInterval(poll);
+ const set=kind==='sealed'?'':$('qset').value;if(kind==='sealed'?!name:(!name&&!number&&!set)){setMsg('<div class="warn">'+(kind==='sealed'?'Escribe el nombre del producto (por ejemplo: booster box).':'Escribe un nombre o un número, o elige una colección.')+'</div>');return}
+ if(!more){offset=0;R=[];$('res').innerHTML='';lastQ={game,name,number:kind==='sealed'?'':number,set,kind}}
+ const q=more?lastQ:{game,name,number:kind==='sealed'?'':number,set,kind};setMsg('<p class="mut">Buscando…</p>');$('more').classList.add('hidden');
+ let j;try{const r=await fetch('/api/search?'+new URLSearchParams({...q,offset}));j=await r.json();if(!r.ok)throw new Error(j.error||'Error '+r.status)}
+ catch(e){setMsg(`<div class="err">✕ ${esc(e.message)} <button class="sec" id="retry">Reintentar</button></div>`);$('retry').onclick=()=>search(more);return}
+ if(j.syncing){const p=j.progress||{};setMsg(`<div class="warn">… Descargando el catálogo de ${esc(gname(q.game))} (solo la primera vez, unos minutos)… <div class="bar"><i style="width:${p.total?Math.round(100*p.done/p.total):2}%"></i></div></div>`);
+  const g=q.game;poll=setInterval(async()=>{if(game!==g){clearInterval(poll);return}const s=await (await fetch('/api/catalog/status?game='+g+'&kind='+(q.kind||''))).json();
+   if(s.status==='syncing'){const w=document.querySelector('#msg .bar i');if(w)w.style.width=(s.total?Math.round(100*s.done/s.total):2)+'%'}else{clearInterval(poll);if(q.kind!=='sealed')loadSets(g);search(more)}},1500);return}
+ const cs=j.cards||[];R=more?R.concat(cs):cs;offset+=cs.length;
+ setMsg((j.warnings||[]).map(w=>`<div class="warn">▲ ${esc(w)}</div>`).join('')||'');
+ $('res').innerHTML=R.length?R.map((c,i)=>`<div class="c" data-i="${i}"><img src="${esc(c.img)}"><b>${esc(c.name)}</b><small>${esc(c.set)} · ${esc(c.number)}${c.rarity?' · '+esc(c.rarity):''}</small><div class="pr">${prices(c).join('')}</div></div>`).join(''):'<p class="mut">Sin resultados.</p>';
+ document.querySelectorAll('#res .c').forEach(e=>e.onclick=()=>buy(+e.dataset.i));
+ $('more').classList.toggle('hidden',!(j.total>R.length))}
+async function buy(i){const c=R[i],sealed=kind==='sealed',vs=c.variants||[{label:sealed?'Sellado':'Normal',eur:null}],v0=vs[0];
+ const f=[{l:'Acabado',n:'variant',opts:vs.map(x=>({v:x.label,t:x.label+(x.eur!=null?' — '+eur(x.eur):' — sin precio'),p:x.eur}))},{l:'Unidades',n:'qty',v:1,t:'number'},{l:sealed?'Precio pagado al proveedor por unidad (€)':'Precio pagado por unidad (€)',n:'cost',v:v0.eur??'',t:'number'},{l:'PVP: precio al que lo pones a la venta (€, opcional)',n:'pvp',v:'',t:'number'}];
+ if(!sealed)f.push({l:'Estado',n:'cond',v:'NM'});f.push({l:'Idioma',n:'lang',opts:LANGS.map(x=>({v:x[0],t:x[1]}))});
+ const v=await ask((sealed?'Añadir al stock: ':'Comprar ')+esc(c.name),f);
+ if(!v)return;const r=await post('/api/buy',{game,kind,card:c,...v,cond:sealed?'Sellado':v.cond});if(r.error){alert(r.error);return}await load();tab('stock')}
+// Añadir a mano (sin API): vale para cartas y para sellado
+async function manualAdd(){const sealed=kind==='sealed';
+ const f=[{l:'Nombre *',n:'name',v:$('qn').value.trim()},{l:sealed?'Colección / set (opcional)':'Colección / set',n:'set',v:''}];
+ if(!sealed)f.push({l:'Número (opcional)',n:'number',v:''},{l:'Acabado',n:'variant',v:'Normal'});
+ f.push({l:'Precio de mercado por unidad (€, opcional)',n:'market',v:'',t:'number'},{l:'Unidades',n:'qty',v:1,t:'number'},{l:sealed?'Precio pagado al proveedor por unidad (€)':'Precio pagado por unidad (€)',n:'cost',v:'',t:'number'},{l:'PVP: precio al que lo pones a la venta (€, opcional)',n:'pvp',v:'',t:'number'});
+ if(!sealed)f.push({l:'Estado',n:'cond',v:'NM'});f.push({l:'Idioma',n:'lang',opts:LANGS.map(x=>({v:x[0],t:x[1]}))});
+ const v=await ask(sealed?'Añadir material sellado a mano':'Añadir carta a mano',f);if(!v)return;
+ const name=(v.name||'').trim();if(!name){alert('Falta el nombre.');return}
+ const slug=s=>norm(s).replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,''),label=sealed?'Sellado':(v.variant||'Normal').trim()||'Normal',mk=v.market===''?null:+v.market;
+ const card={id:'custom-'+[slug(name),slug(v.set),slug(v.number)].filter(Boolean).join('-'),name,set:(v.set||'').trim(),number:(v.number||'').trim(),rarity:'',img:'',cmUrl:'https://www.cardmarket.com/es/'+({pokemon:'Pokemon',magic:'Magic',onepiece:'OnePiece',riftbound:'Riftbound'}[game])+'/Products/Search?searchString='+encodeURIComponent(name),variants:[{label,eur:mk,src:mk==null?null:'Manual',at:mk==null?null:new Date().toISOString()}]};
+ const r=await post('/api/buy',{game,kind,card,variant:label,qty:v.qty,cost:v.cost===''?0:v.cost,pvp:v.pvp,cond:sealed?'Sellado':v.cond,lang:v.lang});if(r.error){alert(r.error);return}await load();tab('stock')}
+function tab(t){T=t;if(t==='add')setTimeout(()=>$('qn').focus(),50);['stock','add','hist'].forEach(x=>$(x).classList.toggle('hidden',x!==t));document.querySelectorAll('nav button').forEach(b=>b.className=b.dataset.t===t?'on':'sec')}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>tab(b.dataset.t));
+$('bhand').onclick=manualAdd;$('bs').onclick=()=>search(false);$('more').onclick=()=>search(true);
+function sbuscar(){Q=norm($('sq').value.trim());tab('stock');render()}$('bsq').onclick=sbuscar;$('sq').addEventListener('input',sbuscar);
+[$('qn'),$('qs')].forEach(e=>e.addEventListener('keydown',ev=>{if(ev.key==='Enter')search(false)}));
+$('bref').onclick=async()=>{const b=$('bref');b.textContent='… Actualizando…';b.disabled=true;const r=await post('/api/refresh',{game});b.disabled=false;b.textContent='↻ Precios';await load();
+ if(r.error)alert(r.error);else if(r.failed)alert(`Actualizadas ${r.updated} de ${r.total}. No se pudieron actualizar ${r.failed} (se mantiene el último precio):\n\n`+(r.errors||[]).slice(0,8).join('\n'));else if(r.total)alert(`✓ ${r.updated} precios actualizados.`)};
+$('bqr').onclick=()=>{location.href='/scan.html'};
+$('blo').onclick=async()=>{await fetch('/api/logout',{method:'POST'});location.href='/login.html'};
+const MANUAL=`<h3>Manual rápido de JHStock</h3><ol class="man">
+<li><b>Elige el juego</b> en las pestañas de arriba (Pokémon, Magic, One Piece, Riftbound). Cada juego tiene su propio stock e historial.</li>
+<li><b>Comprar / Añadir:</b> escribe el nombre en inglés y, si quieres, el número. Pulsa la carta, elige acabado, idioma, unidades y lo que pagaste. Entra en tu stock.</li>
+<li><b>Cartas / Sellado:</b> el interruptor de arriba a la derecha cambia entre cartas sueltas y material sellado (cajas, sobres, mazos…). Cada uno tiene su propio stock e historial.</li>
+<li><b>Precios de proveedor y de venta:</b> «Precio pagado» es lo que pagaste al proveedor; el <b>PVP</b> es al que lo pones a la venta. Se ve el margen en euros y en %. El botón <b>＋ A mano</b> añade una línea escribiendo tú los datos (sirve para cartas y sellado).</li>
+<li><b>Stock:</b> cambia las unidades con − / + o escribiéndolas. Se ve el precio por unidad y el total. Verde ▲ es ganancia y rojo ▼ pérdida frente a lo que pagaste.</li>
+<li><b>Precio:</b> el automático es de <u>todos los idiomas</u>. Si el de tu idioma es otro, pulsa <b>✎ precio</b> y pon el tuyo. "Actualizar precios" no lo pisa.</li>
+<li><b>Buscar en mi stock</b> (arriba a la derecha): escribe un nombre y te dice si la tienes y cuántas.</li>
+<li><b>Vender:</b> baja el stock y apunta el beneficio. <b>✕</b> quita unidades sin venta. <b>Poner en CM</b> marca la carta como publicada en Cardmarket (no la quita de tu stock). Si vendes una que estaba en CM, bórrala también allí.</li>
+<li><b>Historial:</b> filtra por día, semana, mes o fechas, y borra lo que no quieras. Borrarlo no cambia el stock ni el beneficio acumulado.</li>
+<li><b>Móvil / tablet:</b> abre esta misma dirección en el navegador, entra con tu usuario y pulsa «📷 Escáner». Encaja la carta en el marco blanco. Cada línea queda a nombre de tu tienda.</li>
+<li><b>Tiendas:</b> todas ven el stock conjunto; usa el filtro «Tienda» para ver solo una. Lo que añades queda a nombre de tu tienda y el historial guarda quién hizo cada movimiento. <b>Copia de seguridad:</b> el servidor guarda copias solo; también puedes descargar una.</li></ol>
+<div class="row"><button id="mok">Entendido</button></div>`;
+function manual(){$('dbx').innerHTML=MANUAL;$('dlg').classList.remove('hidden');$('mok').onclick=()=>{$('dlg').classList.add('hidden');try{localStorage.setItem('jh.manual','1')}catch(e){}}}
+$('bman').onclick=manual;
+async function backupDlg(){const st=await (await fetch('/api/backup/status')).json(),adm=!!(ME&&ME.admin);
+ const when=st.lastAt?new Date(st.lastAt).toLocaleString('es-ES'):'— (aún no desde el último arranque)';
+ $('dbx').innerHTML=`<h3>Copia de seguridad</h3><div class="man" style="max-width:520px;padding:0;line-height:1.45">
+ <p>El servidor guarda <b>copias automáticas</b> (como mucho una por hora) y conserva las de los últimos 30 días. Última: <b>${when}</b>${st.error?`<br><span class="b">Error: ${esc(st.error)}</span>`:''}</p>
+ <div class="row" style="flex-wrap:wrap;gap:6px"><a href="/api/backup/download" download><button class="sec">⬇ Descargar copia ahora</button></a>${adm?'<button class="sec" id="bkrest">Restaurar desde archivo…</button>':''}</div>
+ <input type="file" id="bkfile" accept=".json" class="hidden">
+ ${adm&&(st.files||[]).length?`<p><b>Copias del servidor:</b></p><div style="max-height:160px;overflow:auto">${st.files.map(f=>`<div class="row" style="align-items:center;margin:3px 0"><span class="mut" style="flex:1">${esc(f)}</span><button class="sec sm" data-bkf="${esc(f)}">Restaurar</button></div>`).join('')}</div>`:''}
+ <p class="mut">Restaurar <u>sustituye</u> el stock y el historial de TODAS las tiendas (antes se guarda una copia del estado actual). Solo lo hace un administrador. Si restauras una copia de la versión de Windows, sus líneas quedarán a nombre de tu tienda.</p></div>
+ <div class="row"><button id="bkclose">Cerrar</button></div>`;$('dlg').classList.remove('hidden');
+ const bye=()=>$('dlg').classList.add('hidden'),done=r=>{if(r.error)alert(r.error);else{alert('✓ Restaurado: '+r.cards+' líneas de stock y '+r.moves+' movimientos.');bye();load()}};
+ $('bkclose').onclick=bye;
+ if($('bkrest'))$('bkrest').onclick=()=>$('bkfile').click();
+ $('bkfile').onchange=async e=>{const f=e.target.files[0];if(!f)return;let d;try{d=JSON.parse(await f.text())}catch(x){alert('El archivo no es una copia válida.');return}
+  if(!confirm('Esto SUSTITUYE el stock e historial actuales por los de la copia ('+(d.cards||[]).length+' líneas de stock). ¿Continuar?'))return;done(await post('/api/backup/restore',{data:d}))};
+ document.querySelectorAll('[data-bkf]').forEach(b=>b.onclick=async()=>{if(!confirm('Esto SUSTITUYE el stock e historial actuales por la copia '+b.dataset.bkf+'. ¿Continuar?'))return;done(await post('/api/backup/restore',{file:b.dataset.bkf}))})}
+$('bbk').onclick=backupDlg;
+$('qsetf').addEventListener('input',fillQSet);$('qset').addEventListener('change',()=>{if($('qset').value)search(false)});
+$('sort').addEventListener('change',()=>{sortBy=$('sort').value;try{localStorage.setItem('jh.sort',sortBy)}catch(e){}render()});$('setf').addEventListener('change',()=>{setSel=$('setf').value;render()});
+try{if(!localStorage.getItem('jh.manual'))setTimeout(manual,600)}catch(e){}
+(async()=>{ME=await (await fetch('/api/me')).json();$('who').textContent=ME.username+' · '+ME.shop;G=await (await fetch('/api/games')).json();if(!G.some(g=>g.id===game))game=G[0].id;renderGames();setGame(game);await load()})();
+</script></body></html>

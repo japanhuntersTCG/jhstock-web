@@ -1,0 +1,26 @@
+# JHStock Web + HTTPS automático con Caddy. Uso: copia .env.example a .env, rellénalo y ejecuta "docker compose up -d"
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      - DATA_DIR=/data
+      - JH_USERS=${JH_USERS}
+      - DEFAULT_SHOP=${DEFAULT_SHOP:-}
+    volumes:
+      - jhdata:/data
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      - DOMAIN=${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [app]
+volumes:
+  jhdata:
+  caddy_data:
+  caddy_config:

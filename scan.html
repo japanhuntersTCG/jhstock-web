@@ -1,0 +1,92 @@
+<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>JHStock</title><link rel="stylesheet" href="style.css"><script>try{var t=localStorage.getItem('jh.theme')||(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.dataset.theme=t}catch(e){}</script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script></head><body>
+<header><b>JH<i>Stock</i></b><span class="sp"></span><button class="sec" id="th" title="Modo noche / día"></button><a href="/">← Stock</a></header>
+<main style="padding:12px">
+<div style="position:relative;overflow:hidden;border-radius:12px;width:fit-content;max-width:100%;margin:0 auto;background:#000"><video id="v" autoplay playsinline muted style="display:block;max-height:46vh;max-width:100%;width:auto;height:auto"></video><div class="guide"></div></div><p class="mut" style="margin:6px 0">Encaja la carta en el marco blanco, con buena luz y sin reflejos.</p>
+<button id="cap" style="width:100%;margin:10px 0;padding:14px;position:sticky;bottom:8px;z-index:5">Escanear carta</button><p id="st" class="mut"></p><div id="cr" style="display:flex;gap:6px;margin:-4px 0 8px"></div>
+<select id="gm" style="margin-bottom:8px"></select>
+<div class="row"><input id="qn" placeholder="Nombre"><input id="qs" placeholder="Nº" style="max-width:90px"><button id="bs">Buscar</button></div>
+<div class="grid" id="res"></div>
+<div id="dlg" class="ov hidden"><div class="bx" id="dbx"></div></div></main>
+<script src="common.js"></script>
+<script>
+const T=new URLSearchParams(location.search).get('t'),H={'Content-Type':'application/json'};let R=[],game='pokemon';
+try{game=localStorage.getItem('jh.game')||'pokemon'}catch(e){}
+navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920}}}).then(s=>$('v').srcObject=s).catch(e=>$('st').textContent='No se pudo abrir la cámara: '+e.message+(/Windows/.test(navigator.userAgent)?' — En Windows: Configuración > Privacidad y seguridad > Cámara > permitir el acceso a la cámara (y a las aplicaciones de escritorio).':''));
+let W=null;
+// Foto fija del marco (todas las lecturas usan la misma imagen)
+function snap(v){const vw=v.videoWidth,vh=v.videoHeight,ch=vh*.9,cw=Math.min(vw,ch*63/88),cx=(vw-cw)/2,cy=vh*.05,c=document.createElement('canvas');c.width=Math.round(cw);c.height=Math.round(ch);c.getContext('2d').drawImage(v,cx,cy,cw,ch,0,0,c.width,c.height);return c}
+// Recorte de una zona (x,y,ancho,alto en fracciones de la carta): grises, ampliado, suavizado y umbral ADAPTATIVO
+// (cada píxel se compara con su entorno: aguanta fondos de color, degradados y sombras). inv=true busca texto claro sobre fondo oscuro.
+function prep(src,z,mode){const inv=mode==='ai'||mode==='gi';const sx=src.width*z[0],sy=src.height*z[1],sw=src.width*z[2],sh=src.height*z[3],k=Math.max(2,Math.min(4,180/sh)),c=document.createElement('canvas');const W2=c.width=Math.round(sw*k),H2=c.height=Math.round(sh*k);const x=c.getContext('2d');x.imageSmoothingQuality='high';x.filter=mode[0]==='a'?'blur(0.6px)':'none';x.drawImage(src,sx,sy,sw,sh,0,0,W2,H2);x.filter='none';
+ const im=x.getImageData(0,0,W2,H2),d=im.data,g=new Float32Array(W2*H2),I=new Float64Array((W2+1)*(H2+1));
+ for(let i=0,p=0;p<g.length;i+=4,p++)g[p]=.3*d[i]+.59*d[i+1]+.11*d[i+2];
+ if(mode[0]==='g'){let mn=255,mx=0;for(const v of g){if(v<mn)mn=v;if(v>mx)mx=v}const kk=255/Math.max(1,mx-mn);for(let p=0,i=0;p<g.length;p++,i+=4){let v=(g[p]-mn)*kk;if(inv)v=255-v;d[i]=d[i+1]=d[i+2]=v}x.putImageData(im,0,0);return c}   // grises con contraste: Tesseract binariza
+ for(let y=0;y<H2;y++){let row=0;for(let xx=0;xx<W2;xx++){row+=g[y*W2+xx];I[(y+1)*(W2+1)+xx+1]=I[y*(W2+1)+xx+1]+row}}
+ const r=Math.max(8,Math.round(H2/5)),C=12;
+ for(let y=0;y<H2;y++){const y0=Math.max(0,y-r),y1=Math.min(H2,y+r+1);for(let xx=0;xx<W2;xx++){const x0=Math.max(0,xx-r),x1=Math.min(W2,xx+r+1);
+  const m=(I[y1*(W2+1)+x1]-I[y0*(W2+1)+x1]-I[y1*(W2+1)+x0]+I[y0*(W2+1)+x0])/((y1-y0)*(x1-x0)),v=g[y*W2+xx];
+  const ink=inv?v>m+C:v<m-C,o=(y*W2+xx)*4;d[o]=d[o+1]=d[o+2]=ink?0:255}}
+ x.putImageData(im,0,0);return c}
+async function ocr(cv,wl,psm){await W.setParameters({tessedit_char_whitelist:wl,tessedit_pageseg_mode:psm,preserve_interword_spaces:'1'});return (await W.recognize(cv)).data}
+// Zonas: nombre arriba a la izquierda y número abajo a la izquierda; si no sale, franjas más anchas (cartas antiguas, One Piece…)
+const zones=()=>game==='onepiece'?{name:[[.15,.80,.70,.09],[.03,.74,.94,.14]],num:[[.45,.89,.53,.09],[.03,.86,.94,.12]]}:{name:[[.03,.015,.72,.085],[.02,0,.9,.16]],num:[[.03,.88,.55,.095],[.42,.88,.55,.095],[.03,.85,.94,.13]]};
+const STOP=/^(basic|basico|básico|stage\s*\d*|fase\s*\d*|evolves|evoluciona|from|de|trainer|entrenador|item|objeto|supporter|partidario|stadium|estadio|tool|herramienta|energy|energia|energía|hp|ps|pv|mega|ex)$/i;
+const KEEP=/^(ex|gx|v|vmax|vstar|of|the|d|de|la|el)$/i;
+function pickName(data){const L=(data.lines||[]).map(l=>{const ws=(l.words||[]).filter(w=>w.confidence>35&&/[A-Za-zÀ-ÿ]{2,}/.test(w.text));const hgt=ws.length?Math.max(...ws.map(w=>w.bbox.y1-w.bbox.y0)):0;
+  let t=ws.map(w=>w.text).join(' ').replace(/\b(HP|PS|PV)\s*\d*\b/ig,'').replace(/[^A-Za-zÀ-ÿ' .,\-]/g,' ').replace(/\s+/g,' ').trim();
+  let p=t.split(' ');while(p.length&&STOP.test(p[0])&&p.length>1)p.shift();while(p.length>1&&(p[p.length-1].length<=2&&!KEEP.test(p[p.length-1])))p.pop();t=p.join(' ').replace(/^[\s.,'-]+|[\s.,'-]+$/g,'');
+  const cf=ws.length?ws.reduce((a,w)=>a+w.confidence,0)/ws.length:0;return {t,h:hgt,c:cf}}).filter(o=>o.t.replace(/[^A-Za-zÀ-ÿ]/g,'').length>=3&&!STOP.test(o.t));
+ L.sort((a,b)=>b.h-a.h||b.c-a.c);return L[0]||{t:'',c:0}}
+const fixDig=s=>s.replace(/[OoQD]/g,'0').replace(/[Il|!\]]/g,'1').replace(/S/g,'5').replace(/B/g,'8').replace(/Z/g,'2').replace(/G/g,'6');
+function pickNum(t){t=t.replace(/[‐–—]/g,'-');let m;
+ if(game==='pokemon'){
+  if((m=t.match(/\b(TG|GG|SV|RC)\s*(\d{2})\s*\/\s*(?:TG|GG|SV|RC)?\s*(\d{2})\b/)))return{num:m[1]+m[2],tot:'',raw:m[0]};
+  if((m=t.match(/([0-9OoQDIl|!\]SBZG]{1,3})\s*[\/⁄]\s*([0-9OoQDIl|!\]SBZG]{2,3})/))){const a=fixDig(m[1]),b=fixDig(m[2]);if(/^\d+$/.test(a)&&/^\d+$/.test(b))return{num:a,tot:b,raw:m[0]}}
+  if((m=t.match(/\b(SVP|SWSH|SM|XY|BW)\s*(?:EN|ES)?\s*(\d{2,3})\b/)))return{num:m[2],tot:'',raw:m[0]};
+  return null}
+ if(game==='magic'){const sc=(t.match(/\b([A-Z0-9]{3,5})\s*[•·*.\-+]?\s*(EN|ES|JA|JP|DE|FR|IT|PT)\b/)||[])[1]||'';
+  m=t.match(/\b(\d{1,4})\s*\/\s*(\d{2,4})\b/)||t.replace(sc,' ').match(/(?:^|\s)[A-Z]?\s?(\d{1,4})\b/);return m?{num:m[1],tot:'',set:sc,raw:m[0]+(sc?' '+sc:'')}:(sc?{num:'',tot:'',set:sc,raw:sc}:null)}
+ if(game==='onepiece'){if((m=t.match(/\b(OP|ST|EB|PRB)\s*-?\s*(\d{2})\s*-\s*(\d{3})\b/)))return{num:`${m[1]}${m[2]}-${m[3]}`,tot:'',raw:m[0]};if((m=t.match(/\bP\s*-\s*(\d{3})\b/)))return{num:'P-'+m[1],tot:'',raw:m[0]};return null}
+ if((m=t.match(/\b(\d{1,3})\*?\s*\/\s*(\d{2,3})\b/)))return{num:m[1],tot:'',raw:m[0]};   // Riftbound: 136/167
+ return null}
+function thumb(cv){const i=document.createElement('img');i.src=cv.toDataURL();i.style.cssText='max-height:38px;max-width:48%;border:1px solid var(--line);border-radius:4px;background:#fff';return i}
+$('cap').onclick=async()=>{const v=$('v');if(!v.videoWidth)return;$('st').textContent='Leyendo carta…';$('cr').innerHTML='';$('cap').disabled=true;
+ try{if(!W)W=await Tesseract.createWorker('eng');
+  const card=snap(v),ZN=zones();let num=null,name='',cn=null,cm=null;
+  const nums=[];for(const z of ZN.num){for(const inv of ['g','a','gi','ai']){const cv=prep(card,z,inv);const d=await ocr(cv,'0123456789/ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-•·*. ','6');const r=pickNum(d.text||'');
+    if(!cn)cn=cv;if(r&&(r.num||r.set)&&!nums.some(o=>o.num===r.num&&o.tot===r.tot)){nums.push(r);if(nums.length===1)cn=cv}}if(nums.length&&game!=='magic')break}
+  num=nums[0]||null;
+  let bestN={t:'',c:0};
+  for(const z of ZN.name){for(const inv of ['g','a','gi','ai']){const cv=prep(card,z,inv);const d=await ocr(cv,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZáéíóúñüÁÉÍÓÚÑ0123456789 '.,-",'6');const o=pickName(d);if(!cm)cm=cv;
+    if(o.t&&o.c>bestN.c){bestN=o;cm=cv}if(bestN.c>=80)break}if(bestN.c>=80)break}
+  name=bestN.c>=45?bestN.t:'';
+  $('cr').append(thumb(cm),thumb(cn));
+  $('qn').value=name;$('qs').value=num?num.num:'';
+  $('st').textContent=`Leído: ${name||'¿nombre?'} · ${num?num.raw:'¿número?'} — buscando…`;
+  let ok=false;for(const n of nums.length?nums:[null]){ok=await identify(name,n);if(ok)break}if(!ok&&nums.length)await identify(name,nums[0])}catch(e){$('st').textContent='Error al leer: '+e.message}finally{$('cap').disabled=false}};
+// Busca la carta con lo leído: primero número/total (o set+número en Magic), y ordena por parecido del nombre
+async function identify(name,num){$('res').innerHTML='';R=[];if(num)$('qs').value=num.num;
+ const q={game,name,number:num?num.num:'',total:num?num.tot:'',setCode:num&&num.set||'',t:T};
+ try{const r=await fetch('/api/identify?'+new URLSearchParams(q));const j=await r.json();if(!r.ok)throw new Error(j.error||'Error '+r.status);
+  if(j.syncing){$('res').innerHTML='<div class="warn">… Descargando el catálogo de este juego (solo la primera vez). Vuelve a escanear en un minuto.</div>';return}
+  R=j.cards||[];const how=j.how?` (por ${j.how})`:'';
+  $('st').textContent=R.length?(j.sure?`✓ Encontrada${how}: ${R[0].name} · ${R[0].set} ${R[0].number}. Pulsa la carta para añadirla.`:`Posibles cartas${how}: elige la buena. Si no está, corrige nombre/número y pulsa Buscar.`):'No se encontró. Corrige nombre o número y pulsa Buscar.';
+  show(j.sure);return !!j.sure}catch(e){$('res').innerHTML='<div class="err">✕ '+esc(e.message)+'</div>';return false}}
+function show(sure){$('res').innerHTML=R.length?R.map((c,i)=>`<div class="c${sure&&i===0?' best':''}" onclick="buy(${i})">${sure&&i===0?'<span class="tag">✓ Esta es</span>':''}<img src="${esc(c.img)}"><b>${esc(c.name)}</b><small>${esc(c.set)} · ${esc(c.number)}</small><div class="pr">${prices(c).join('')}</div></div>`).join(''):'<p class="mut">Sin resultados.</p>'}
+async function search(){const n=$('qn').value.trim(),num=$('qs').value.trim(),tot=window.TOT||'';window.TOT='';
+const go=async(a,b,c)=>{const r=await fetch('/api/search?'+new URLSearchParams({game,name:a,number:b,total:c,t:T}));const j=await r.json();if(!r.ok)throw new Error(j.error||'Error '+r.status);return j};
+$('res').innerHTML='';R=[];let j={cards:[]};
+try{
+if(n||num){j=await go(n,num,tot);if(!j.cards.length&&!j.syncing&&tot)j=await go(n,num,'');if(!j.cards.length&&!j.syncing&&num&&n)j=await go('',num,tot);if(!j.cards.length&&!j.syncing&&n)j=await go(n,'','')}
+}catch(e){$('res').innerHTML='<div class="err">✕ '+esc(e.message)+'</div>';return}
+if(j.syncing){$('res').innerHTML='<div class="warn">… Descargando el catálogo de este juego (solo la primera vez). Vuelve a pulsar Buscar en un minuto.</div>';return}
+R=j.cards||[];
+$('res').innerHTML=(j.warnings||[]).map(w=>'<div class="warn" style="grid-column:1/-1">▲ '+esc(w)+'</div>').join('')+(R.length?R.map((c,i)=>`<div class="c" onclick="buy(${i})"><img src="${esc(c.img)}"><b>${esc(c.name)}</b><small>${esc(c.set)} · ${esc(c.number)}</small><div class="pr">${prices(c).join('')}</div></div>`).join(''):'<p class="mut">Sin resultados.</p>')}
+function buy(i){const c=R[i],vs=c.variants||[{label:'Normal',eur:null}],d=$('dlg'),x=$('dbx');
+x.innerHTML=`<h3>${esc(c.name)}</h3><p class="mut">${esc(c.set)} · ${esc(c.number)}</p><label>Acabado<select id="f0">${vs.map(v=>`<option value="${esc(v.label)}" data-p="${v.eur==null?'':v.eur}">${esc(v.label)}${v.eur!=null?' — '+eur(v.eur):' — sin precio'}</option>`).join('')}</select></label><label>Unidades<input id="f1" type="number" value="1"></label><label>Precio pagado/ud (€)<input id="f2" type="number" step="any" value="${vs[0].eur==null?'':vs[0].eur}"></label><label>Estado<input id="f3" value="NM"></label><label>Idioma<select id="f4">${LANGS.map(x=>`<option value="${x[0]}">${x[1]}</option>`).join('')}</select></label><div class="row"><button id="dok">Añadir al stock</button><button class="sec" id="dno">Cancelar</button></div>`;d.classList.remove('hidden');
+$('f0').onchange=()=>{const p=$('f0').selectedOptions[0].dataset.p;if(p!=='')$('f2').value=p};
+$('dno').onclick=()=>d.classList.add('hidden');$('dok').onclick=async()=>{const b={variant:$('f0').value,qty:$('f1').value,cost:$('f2').value,cond:$('f3').value,lang:$('f4').value};d.classList.add('hidden');const r=await fetch('/api/buy',{method:'POST',headers:H,body:JSON.stringify({game,card:c,...b})});const j=await r.json().catch(()=>({}));$('st').textContent=r.ok?'✓ '+c.name+' añadida al stock':'✕ '+(j.error||'Error '+r.status);if(r.ok)$('res').innerHTML=''}}
+$('bs').onclick=()=>{window.TOT='';search()};
+fetch('/api/games?t='+T,{headers:H}).then(r=>r.json()).then(g=>{$('gm').innerHTML=g.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('');if(g.some(x=>x.id===game))$('gm').value=game;else game=g[0].id;$('gm').onchange=()=>{game=$('gm').value;try{localStorage.setItem('jh.game',game)}catch(e){}$('res').innerHTML=''}});
+</script></body></html>

@@ -1,0 +1,13 @@
+<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>JHStock · Entrar</title><link rel="stylesheet" href="style.css"><script>try{var t=localStorage.getItem('jh.theme')||(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.dataset.theme=t}catch(e){}</script></head><body>
+<main style="max-width:360px;margin-top:12vh"><h1 style="letter-spacing:1px">JH<i style="color:var(--gold);font-style:normal">Stock</i></h1>
+<div class="bx" style="min-width:0"><label>Usuario<input id="u" autocomplete="username" autocapitalize="none" autocorrect="off" autofocus></label><label>Contraseña<input id="p" type="password" autocomplete="current-password"></label>
+<div id="e" class="err hidden"></div><div class="row" style="margin-top:12px"><button id="go" style="width:100%">Entrar</button></div></div></main>
+<script>
+const $=i=>document.getElementById(i);
+async function go(){const b=$('go');b.disabled=true;$('e').classList.add('hidden');
+ try{const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:$('u').value,password:$('p').value})}),j=await r.json().catch(()=>({}));
+  if(r.ok)location.href='/';else{$('e').textContent=j.error||'Error '+r.status;$('e').classList.remove('hidden')}}
+ catch(e){$('e').textContent='No se pudo conectar con el servidor.';$('e').classList.remove('hidden')}
+ b.disabled=false}
+$('go').onclick=go;[$('u'),$('p')].forEach(i=>i.addEventListener('keydown',e=>{if(e.key==='Enter')go()}));
+</script></body></html>
