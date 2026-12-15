@@ -250,6 +250,14 @@ function createServer({ dataDir, uiDir }) {
     move(q, it, { type: listed ? 'publicada CM' : 'retirada CM', qty: it.qty, unit: 0, profit: 0 });
     save(); r.json({ ok: true });
   });
+  // Enlace exacto a la ficha de Cardmarket (Pokémon: se consulta el idProduct de la carta en ese momento)
+  ex.get('/api/cmurl', async (q, r) => {
+    const it = db.cards.find(x => x.key === q.query.key);
+    if (!it) return r.status(400).json({ error: 'carta no encontrada' });
+    let url = null;
+    try { const P = providers[it.game]; if (P && P.cmUrl) url = await P.cmUrl(it.id); } catch (e) {}
+    r.json({ url: url || it.cmUrl || null });
+  });
   ex.post('/api/remove', (q, r) => {
     const { key, qty } = q.body || {}, it = db.cards.find(x => x.key === key), n = qty == null ? (it && it.qty) : +qty;
     if (!it || !(n > 0) || n > it.qty) return r.status(400).json({ error: 'cantidad no válida' });
