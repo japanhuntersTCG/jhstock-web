@@ -22,7 +22,7 @@ function toggleTheme(){var h=document.documentElement,t=h.dataset.theme==='light
 window.addEventListener('DOMContentLoaded',function(){var b=document.getElementById('th');if(b){b.textContent=document.documentElement.dataset.theme==='light'?'☾':'☀︎';b.onclick=toggleTheme}});
 // Cardmarket: id de idioma para filtrar el enlace (1 inglés, 4 español, 7 japonés)
 const LANGS=[['ES','Español'],['EN','Inglés'],['JA','Japonés']],LANGID={EN:1,ES:4,JA:7};
-function cmLink(url,lang,name){if(!url)return '#';if(url.includes('idProduct=')){if(!name)return 'https://www.cardmarket.com/es';url=url.replace(/\/Products\?idProduct=\d+/,'/Products/Search?searchString='+encodeURIComponent(name))}const id=LANGID[lang];return id?url+(url.includes('?')?'&':'?')+'language='+id:url}
+function cmLink(url,lang){if(!url)return '#';const id=LANGID[lang];return id?url+(url.includes('?')?'&':'?')+'language='+id:url}
 
 // Sesión caducada (401): volver a la pantalla de entrada
 (function(){const f=window.fetch;window.fetch=async function(){const r=await f.apply(this,arguments);if(r.status===401&&!/login/.test(location.pathname))location.href='/login.html';return r}})();
