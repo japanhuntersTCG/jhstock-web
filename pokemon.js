@@ -51,8 +51,7 @@ function normalize(f, rate, stale) {
     set: (f.set && f.set.name) || '', rarity: f.rarity || '',
     img: f.image ? `${f.image}/low.webp` : '',
     variants: variantsOf(f, rate), stale: !!stale,
-    cmUrl: cm && cm.idProduct ? `https://www.cardmarket.com/es/Pokemon/Products?idProduct=${cm.idProduct}`
-      : `https://www.cardmarket.com/es/Pokemon/Products/Search?searchString=${enc((f.name + ' ' + number).trim())}`,
+    cmUrl: `https://www.cardmarket.com/es/Pokemon/Products/Search?searchString=${enc((f.name + ' ' + number).trim())}`,
   };
 }
 
