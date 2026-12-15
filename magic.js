@@ -16,7 +16,8 @@ function normalize(c, now) {
   return {
     game: 'magic', id: c.id, name: c.name, number: c.collector_number || '', set: c.set_name || '', rarity: c.rarity || '',
     img, variants: vs,
-    cmUrl: `https://www.cardmarket.com/es/Magic/Products/Search?searchString=${enc(c.name)}`,
+    cmUrl: c.cardmarket_id ? `https://www.cardmarket.com/es/Magic/Products?idProduct=${c.cardmarket_id}`
+      : `https://www.cardmarket.com/es/Magic/Products/Search?searchString=${enc(c.name)}`,
   };
 }
 
