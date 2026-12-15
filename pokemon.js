@@ -154,4 +154,9 @@ async function identify({ name, number, total }, ctx) {
   return { cards: cards.slice(0, 30), how, sure };
 }
 
-module.exports = { id: 'pokemon', search, getPrice, sets, identify };
+async function cmUrl(id) {
+  const r = await ficha(id), cm = r.f.pricing && r.f.pricing.cardmarket;
+  return cm && cm.idProduct ? `https://www.cardmarket.com/en/Pokemon/Products?idProduct=${cm.idProduct}` : null;
+}
+
+module.exports = { id: 'pokemon', cmUrl, search, getPrice, sets, identify };
